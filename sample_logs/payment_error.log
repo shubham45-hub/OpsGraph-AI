@@ -1,0 +1,7 @@
+2026-11-27 10:30:01 INFO Payment service started
+2026-11-27 10:30:05 INFO Database connected
+2026-11-27 10:35:10 WARN Connection pool usage 95%
+2026-11-27 10:36:12 ERROR Connection pool exhausted
+2026-11-27 10:36:13 ERROR Database connection timeout
+2026-11-27 10:36:14 ERROR Payment API returned HTTP 503
+2026-11-27 10:36:15 ERROR Payment transaction failed
