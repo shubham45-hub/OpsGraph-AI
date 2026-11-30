@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from secrets import token_hex
 
 import pytest
 from fastapi import FastAPI
@@ -13,9 +14,10 @@ from auth.schemas import UserPatch
 from auth.security import dummy_hash, hash_password
 from auth.settings import AuthSettings
 from auth.store import AuthStore
-import pytest
-from fastapi.testclient import TestClient
-from main import app
+from database import connection
+from jobs import job_database
+import main
+from rag import vector_store
 
 
 ORIGIN = "http://127.0.0.1:5173"
@@ -23,9 +25,19 @@ PASSWORD = "test-only long passphrase"
 ADMIN_EMAIL = "owner@example.com"
 
 @pytest.fixture
-def client():
-    with TestClient(app) as test_client:
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSGRAPH_JWT_KEY", token_hex(32))
+    monkeypatch.setenv("OPSGRAPH_ORIGIN", ORIGIN)
+    monkeypatch.setattr(main, "AuthStore", lambda: AuthStore(tmp_path / "security.db"))
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(connection, "DB_PATH", tmp_path / "incidents.db")
+    monkeypatch.setattr(job_database, "JOB_DB", tmp_path / "jobs.db")
+    monkeypatch.setattr(vector_store, "KNOWLEDGE_DB", tmp_path / "knowledge.db")
+
+    with TestClient(main.app) as test_client:
         yield test_client
+
+
 @dataclass
 class SecurityFixture:
     app: FastAPI
