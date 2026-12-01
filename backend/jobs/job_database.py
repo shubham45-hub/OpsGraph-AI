@@ -3,6 +3,7 @@ import sqlite3
 from contextlib import contextmanager
 
 from database.connection import DATA_DIR
+from cloud import database as postgres
 
 
 JOB_DB = DATA_DIR / "jobs.db"
@@ -10,6 +11,11 @@ JOB_DB = DATA_DIR / "jobs.db"
 
 @contextmanager
 def job_connection():
+    if postgres.enabled():
+        with postgres.connection() as conn:
+            yield conn
+        return
+
     DATA_DIR.mkdir(
         parents=True,
         exist_ok=True

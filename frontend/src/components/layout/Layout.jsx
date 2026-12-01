@@ -5,7 +5,7 @@ import Header from "./Header";
 
 export default function Layout() {
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-dvh flex-col md:flex-row">
       <Sidebar />
 
       <div className="min-w-0 flex-1">

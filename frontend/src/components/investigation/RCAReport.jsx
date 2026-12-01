@@ -107,7 +107,7 @@ function ReportValue({ value }) {
 }
 
 const reportViews = [
-  { id: "overview", label: "Overview", fields: ["Probable Root Cause", "Confidence Assessment", "Incident Summary", "Business Impact", "Escalation Reason", "Assigned Team", "Validation Errors"] },
+  { id: "overview", label: "Overview", fields: ["Probable Root Cause", "Confidence Assessment", "Incident Summary", "Analysis Source", "Business Impact", "Escalation Reason", "Assigned Team", "Validation Errors"] },
   { id: "actions", label: "Actions", fields: ["Recommended Actions", "Diagnostic Steps"] },
   { id: "evidence", label: "Evidence", fields: ["Supporting Claims", "Missing Evidence", "Evidence References", "Knowledge Base References"] }
 ];
@@ -202,6 +202,12 @@ export default function RCAReport({ result, compact = false, workspace = false }
 
   const fields = [
     ["Incident Summary", report.incident_summary ?? report.summary ?? report.message],
+    ["Analysis Source", {
+      fixture: "Offline synthetic fixture",
+      "fixture-fallback": "Offline fixture fallback",
+      "gemini-3.1-flash-lite": "Gemini 3.1 Flash-Lite",
+      ollama: "Local Ollama"
+    }[report.analysis_provider]],
     ["Probable Root Cause", analysis.probable_root_cause ?? analysis.root_cause],
     ["Business Impact", analysis.business_impact ?? report.business_impact],
     ["Confidence Assessment", analysis.confidence],

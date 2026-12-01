@@ -12,7 +12,7 @@ export default function ProtectedRoute({ permission, guestOnly = false }) {
   if (status === "error") {
     return (
       <main className="space-y-3 p-6">
-        <p role="alert">The session service is unavailable.</p>
+        <p role="alert">The service may be waking up. Wait a moment and try again.</p>
         <button type="button" className="btn-secondary" onClick={refresh}>Try again</button>
       </main>
     );

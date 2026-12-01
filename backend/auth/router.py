@@ -13,6 +13,8 @@ from auth.rate_limit import throttle
 from auth.schemas import AuditEntry, Credentials, PublicUser, Registration, SessionView, UserPatch
 from auth.security import hash_password, issue, verified_hash
 from auth.settings import COOKIE
+from cloud import database as postgres
+from cloud.accounts import account_scope
 
 
 class PrivateInputRoute(APIRoute):
@@ -43,12 +45,15 @@ def session_view(session: Session) -> SessionView:
     return SessionView(
         user=session.user, permissions=sorted(GRANTS[session.user.role]),
         expires_at=session.ticket.expires_at,
+        cloud_demo=postgres.enabled(),
         expires_in=max(0, session.ticket.expires_at - time()),
     )
 
 
 @router.post("/register", status_code=202, dependencies=[Depends(throttle("register", 8, 60))])
 def register(body: Registration, auth: Auth):
+    if postgres.enabled():
+        raise HTTPException(403, "Ask the project owner for a demo account.")
     auth.store.create(body.email, hash_password(body.password.get_secret_value()))
     return {"message": "Request received. An administrator must activate new accounts."}
 
@@ -63,7 +68,7 @@ def login(body: Credentials, request: Request, response: Response, auth: Auth):
     row = auth.store.credential(body.email)
     encoded = row["password_hash"] if row else auth.dummy
     verified, replacement = verified_hash(encoded, body.password.get_secret_value())
-    if verified and row and row["enabled"]:
+    if verified and row and row["enabled"] and (not postgres.enabled() or account_scope(row["id"])):
         token, ticket = issue(auth.settings, row["id"])
         previous = auth.ticket(request.cookies.get(COOKIE))
         if user := auth.store.start_session(ticket, encoded, replacement, previous):

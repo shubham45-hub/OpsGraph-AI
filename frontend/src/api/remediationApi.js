@@ -7,6 +7,8 @@ export const remediationApi = {
     api.get("/remediations", { params, signal }),
   get: (runId, signal) =>
     api.get(`/remediations/${encodeURIComponent(runId)}`, { signal }),
+  timeline: (runId, afterId, signal) =>
+    api.get(`/remediations/${encodeURIComponent(runId)}/audit`, { params: { after_id: afterId }, signal }),
   decide: (runId, decision) =>
     api.post(`/remediations/${encodeURIComponent(runId)}/decisions`, decision),
   eventUrl: runId => `/api/remediations/${encodeURIComponent(runId)}/events`

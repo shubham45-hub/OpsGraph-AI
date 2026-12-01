@@ -20,6 +20,7 @@ class AdvancedIncidentState(
 
     max_attempts: int
 
+    analysis_provider: str
     structured_rca: dict
 
     validation_passed: bool

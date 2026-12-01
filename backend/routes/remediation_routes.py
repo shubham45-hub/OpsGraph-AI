@@ -1,4 +1,7 @@
 import asyncio
+from time import monotonic
+
+from cloud.database import enabled
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
@@ -77,26 +80,24 @@ async def events(run_id: str, request: Request, after_id: int = Query(0, ge=0, l
     async def stream():
         nonlocal cursor
         idle = 0
-        yield "retry: 1500\n\n"
-        while not await request.is_disconnected():
+        deadline = monotonic() + 25 if enabled() else float('inf')
+        yield 'retry: 2000\n: connected\n\n'
+        while monotonic() < deadline and not await request.is_disconnected():
             if not await stream_allowed(request, session):
                 yield SESSION_CLOSED
                 return
             run = await asyncio.to_thread(store(request).get, run_id)
             batch = await asyncio.to_thread(store(request).events, run_id, cursor)
             for event in batch:
-                if not await stream_allowed(request, session):
-                    yield SESSION_CLOSED
-                    return
                 cursor = event["event_id"]
                 yield encode_event(event)
-            if run["status"] in TERMINAL:
+            if run["status"] in TERMINAL and len(batch) < 100:
                 yield 'event: stream_end\ndata: {}\n\n'
                 return
             idle = 0 if batch else idle + 1
-            if idle == 30:
+            if idle == 10:
                 yield ": heartbeat\n\n"
                 idle = 0
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(1)
 
     return AuthorizedStream(stream(), auth_service(request), session)

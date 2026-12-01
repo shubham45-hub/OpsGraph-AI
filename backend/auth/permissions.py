@@ -6,6 +6,7 @@ class Role(StrEnum):
     L1 = "L1"
     L2 = "L2"
     ADMIN = "ADMIN"
+    DEMO = "DEMO"
 
 
 class Permission(StrEnum):
@@ -28,5 +29,6 @@ GRANTS = {
     Role.VIEWER: _VIEWER,
     Role.L1: _L1,
     Role.L2: _L2,
+    Role.DEMO: _L1 | {Permission.REVIEW},
     Role.ADMIN: _L2 | {Permission.DELETE, Permission.USERS, Permission.AUDIT},
 }

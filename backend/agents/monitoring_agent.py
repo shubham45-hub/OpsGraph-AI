@@ -1,6 +1,8 @@
 
 from datetime import datetime, timezone
 
+from cloud.database import enabled
+
 from graph.advanced_state import (
     AdvancedIncidentState
 )
@@ -30,7 +32,7 @@ def monitoring_agent(
         timezone.utc
     ).isoformat()
 
-    for diagnostic_tool in MONITORING_TOOLS:
+    for diagnostic_tool in (() if enabled() else MONITORING_TOOLS):
 
         try:
 

@@ -5,6 +5,7 @@ from time import time
 from uuid import uuid4
 
 from database.connection import DATA_DIR
+from cloud import database as postgres
 from auth.permissions import Role
 from auth.schemas import UserPatch
 from auth.security import Ticket
@@ -48,6 +49,10 @@ class AuthStore:
 
     @contextmanager
     def connect(self):
+        if postgres.enabled():
+            with postgres.connection(postgres.AUTH) as db:
+                yield db
+            return
         with closing(sqlite3.connect(self.path, timeout=5)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys = ON")
@@ -55,6 +60,8 @@ class AuthStore:
                 yield db
 
     def initialize(self):
+        if postgres.enabled():
+            return
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript(_SCHEMA)
@@ -114,21 +121,26 @@ class AuthStore:
 
     def session_user(self, ticket: Ticket):
         with self.connect() as db:
+            scope_filter = """
+              AND (users.role <> 'DEMO' OR EXISTS (
+                  SELECT 1 FROM demo_workspaces d WHERE d.user_id = users.id AND d.expires_at > now()
+              ))""" if postgres.enabled() else ""
             return db.execute(
                 """
                 SELECT users.id, users.email, users.role, users.enabled
                 FROM sessions JOIN users ON sessions.user_id = users.id
                 WHERE sessions.id = ? AND users.id = ? AND users.enabled = 1
                   AND sessions.expires_at >= ? AND sessions.expires_at > ?
-                """,
+                """ + scope_filter,
                 (ticket.session_id, ticket.user_id, ticket.expires_at, time()),
             ).fetchone()
 
     def extend_session(self, previous: Ticket, renewed: Ticket) -> bool:
         with self.connect() as db:
+            maximum = "GREATEST" if postgres.enabled() else "max"
             result = db.execute(
-                """
-                UPDATE sessions SET expires_at = max(expires_at, ?)
+                f"""
+                UPDATE sessions SET expires_at = {maximum}(expires_at, ?)
                 WHERE id = ? AND user_id = ? AND expires_at > ? AND expires_at >= ?
                   AND EXISTS (SELECT 1 FROM users WHERE id = sessions.user_id AND enabled = 1)
                 """,
@@ -156,7 +168,7 @@ class AuthStore:
             result = db.execute(
                 """
                 UPDATE users SET role = ?, enabled = ?
-                WHERE id = ? AND role <> 'ADMIN'
+                WHERE id = ? AND role NOT IN ('ADMIN', 'DEMO')
                 RETURNING id, email, role, enabled
                 """,
                 (change.role, change.enabled, target),
@@ -174,7 +186,7 @@ class AuthStore:
             return [dict(row) for row in db.execute(
                 """
                 SELECT id, at, event, actor_id, target_id, action FROM security_audit
-                WHERE (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?
+                WHERE (CAST(? AS BIGINT) IS NULL OR id < ?) ORDER BY id DESC LIMIT ?
                 """,
                 (before_id, before_id, limit),
             )]

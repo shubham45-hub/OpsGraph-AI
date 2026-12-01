@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { knowledgeApi } from "../api/knowledgeApi";
 import { getErrorMessage } from "../api/client";
+import { useDemoScenarios } from "../hooks/useDemoScenarios";
 import { useApi } from "../hooks/useApi";
 import { permissions, useAuth } from "../context/sessionContext";
 
@@ -11,6 +12,7 @@ import EvidencePanel from "../components/investigation/EvidencePanel";
 export default function KnowledgeBase() {
   const stats = useApi(knowledgeApi.stats);
   const { can } = useAuth();
+  const { cloudDemo, scenarios, scenarioError } = useDemoScenarios();
 
   const [query, setQuery] = useState("");
   const [sourceType, setSourceType] = useState("");
@@ -81,7 +83,7 @@ export default function KnowledgeBase() {
         RAG Knowledge Base
       </h2>
 
-      <ErrorMessage message={error || stats.error} />
+      <ErrorMessage message={error || scenarioError || stats.error} />
 
       {message && (
         <p role="status" className="text-green-500">
@@ -98,7 +100,7 @@ export default function KnowledgeBase() {
           {JSON.stringify(stats.data, null, 2)}
         </pre>
 
-        {can(permissions.knowledge) && (
+        {!cloudDemo && can(permissions.knowledge) && (
           <>
             <p className="text-sm text-slate-500">
               Place approved documents inside the local knowledge_base directory before ingestion.
@@ -118,8 +120,16 @@ export default function KnowledgeBase() {
       {can(permissions.investigate) && (
         <form onSubmit={searchKnowledge} className="panel space-y-4">
           <h3 className="font-semibold">Semantic Knowledge Search</h3>
-          <input className="field" placeholder="Database connection pool exhausted..."
-            value={query} onChange={event => setQuery(event.target.value)} required />
+          {cloudDemo ? (
+            <select aria-label="Synthetic search topic" className="field"
+              value={query} onChange={event => setQuery(event.target.value)} required>
+              <option value="">Select a search topic</option>
+              {scenarios.map(item => <option key={item.key} value={item.query}>{item.label}</option>)}
+            </select>
+          ) : (
+            <input aria-label="Search query" className="field" placeholder="Database connection pool exhausted..."
+              value={query} onChange={event => setQuery(event.target.value)} required />
+          )}
           <select className="field" value={sourceType} onChange={event => setSourceType(event.target.value)}>
             <option value="">All knowledge sources</option>
             <option value="runbooks">Runbooks</option>

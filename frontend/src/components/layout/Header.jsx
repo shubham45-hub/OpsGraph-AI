@@ -8,7 +8,7 @@ import { useTheme } from "../../context/ThemeContext";
 
 export default function Header() {
   const { theme, toggleTheme } = useTheme();
-  const { user, signOut } = useAuth();
+  const { user, cloud_demo: cloudDemo, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -25,8 +25,8 @@ export default function Header() {
   }
 
   return (
-    <header className="flex items-center justify-between
-      border-b border-slate-200 bg-white px-5 py-4
+    <header className="flex flex-wrap items-center justify-between gap-3
+      border-b border-slate-200 bg-white px-4 py-3 md:px-5 md:py-4
       dark:border-slate-800 dark:bg-slate-900">
 
       <div>
@@ -35,7 +35,7 @@ export default function Header() {
         </h1>
 
         <p className="text-xs text-slate-500">
-          Local development environment
+          {cloudDemo ? "Synthetic incident workspace" : "Local development environment"}
         </p>
       </div>
 

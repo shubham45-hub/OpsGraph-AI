@@ -1,3 +1,4 @@
+from cloud.database import enabled
 from jobs.job_repository import (
     record_node_completed
 )
@@ -28,13 +29,16 @@ def stream_investigation(
         "recursion_limit": 30
     }
 
-    progress = 0
+    progress = job.get("progress", 0)
+    options = {"durability": "sync"} if enabled() else {}
+    if job.get("recovered"):
+        snapshot = graph.get_state(config)
+        if snapshot.created_at:
+            if not snapshot.next:
+                return dict(snapshot.values)
+            initial_state = None
 
-    for update in graph.stream(
-        initial_state,
-        config=config,
-        stream_mode="updates"
-    ):
+    for update in graph.stream(initial_state, config=config, stream_mode="updates", **options):
 
         for node, changes in update.items():
 

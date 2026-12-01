@@ -45,6 +45,7 @@ class SessionView(BaseModel):
     permissions: list[Permission]
     expires_at: int
     expires_in: float
+    cloud_demo: bool = False
 
 
 class AuditEntry(BaseModel):

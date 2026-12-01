@@ -55,12 +55,11 @@ const links = [
 export default function Sidebar() {
   const { can } = useAuth();
   return (
-    <aside className="w-16 shrink-0 border-r
-      border-slate-200 bg-white p-3
-      md:w-64 dark:border-slate-800
+    <aside className="w-full shrink-0 border-b border-slate-200 bg-white p-2
+      md:w-64 md:border-b-0 md:border-r md:p-3 dark:border-slate-800
       dark:bg-slate-900">
 
-      <div className="mb-8 flex items-center gap-3">
+      <div className="hidden items-center gap-3 md:mb-8 md:flex">
         <Activity className="text-blue-500" />
 
         <span className="hidden text-xl font-bold md:block">
@@ -68,7 +67,7 @@ export default function Sidebar() {
         </span>
       </div>
 
-      <nav className="space-y-2">
+      <nav aria-label="Workspace" className="flex gap-1 overflow-x-auto md:block md:space-y-2">
         {links.filter(link => !link.permission || can(link.permission)).map(link => {
           const Icon = link.icon;
 
@@ -80,7 +79,7 @@ export default function Sidebar() {
               title={link.label}
               aria-label={link.label}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg p-3
+                `flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 py-2 md:gap-3
                 ${isActive
                   ? "bg-blue-600 text-white"
                   : "hover:bg-slate-100 dark:hover:bg-slate-800"}`
@@ -88,7 +87,7 @@ export default function Sidebar() {
             >
               <Icon size={20} />
 
-              <span className="hidden md:block">
+              <span className="whitespace-nowrap text-sm md:text-base">
                 {link.label}
               </span>
             </NavLink>

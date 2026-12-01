@@ -1,5 +1,6 @@
 import asyncio
 import sqlite3
+import psycopg
 
 from fastapi import (
     APIRouter,
@@ -11,6 +12,8 @@ from fastapi import (
 
 from auth.dependencies import AuthorizedStream, Session, auth_service, current_session, require
 from auth.permissions import Permission
+from cloud.database import enabled
+from cloud.fixtures import matched_case
 
 from database import incident_repository
 
@@ -38,6 +41,8 @@ def require_investigable_incident(incident_id: str, *, retry: bool = False):
     if incident is None:
         raise HTTPException(404, "Incident not found")
 
+    if enabled() and matched_case(incident["service_name"], incident["logs"]) is None:
+        raise HTTPException(409, "Cloud investigations require a bundled synthetic exercise.")
     status = incident["status"]
     if not incident_repository.can_start_investigation(status, retry=retry):
         label = status.lower().replace("_", " ")
@@ -55,7 +60,7 @@ def submit_job(body: JobCreate):
             body.incident_id
         )
 
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, psycopg.IntegrityError):
 
         raise HTTPException(
             status_code=409,
@@ -171,7 +176,7 @@ def retry_job(job_id: str):
             attempt=previous["attempt"] + 1
         )
 
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, psycopg.IntegrityError):
 
         raise HTTPException(
             status_code=409,
