@@ -1,5 +1,7 @@
 import operator
 import sqlite3
+
+from cloud import database as postgres
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
@@ -181,6 +183,11 @@ def build_graph(checkpointer, planner: Callable = propose):
 
 @contextmanager
 def open_graph(path: Path, planner: Callable):
+    if postgres.enabled():
+        with postgres.saver() as saver:
+            yield build_graph(saver, planner)
+        return
+
     connection = sqlite3.connect(path, timeout=10, check_same_thread=False)
     try:
         saver = SqliteSaver(connection)

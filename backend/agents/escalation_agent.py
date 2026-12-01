@@ -34,6 +34,8 @@ def escalation_agent(
             "Automated investigation unsuccessful."
         ),
 
+        "analysis_provider": state.get("analysis_provider"),
+
         "attempts": state.get(
             "investigation_attempt", 0
         ),
@@ -80,6 +82,10 @@ def advanced_report_agent(
         ],
 
         "analysis": state["structured_rca"],
+
+        "analysis_provider": state.get("analysis_provider"),
+
+        "retrieved_knowledge": state.get("retrieved_knowledge", []),
 
         "metrics": state.get("metrics", {}),
 

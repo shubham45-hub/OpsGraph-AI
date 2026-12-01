@@ -1,6 +1,11 @@
 
 import logging
 
+import psycopg
+
+from cloud.database import enabled
+from cloud.fixtures import matched_case
+
 from database import (
     incident_repository as repository
 )
@@ -35,10 +40,19 @@ def investigate_incident(
         raise KeyError("Incident not found")
 
     thread_id = incident["thread_id"] if job is None else job["thread_id"]
+    durable_id = f"INV-{job['job_id']}" if enabled() and job else None
+    if enabled() and matched_case(incident["service_name"], incident["logs"]) is None:
+        raise repository.InvalidIncidentTransition("Start cloud investigations with a synthetic exercise.")
+    if durable_id and job.get("recovered"):
+        for saved in repository.get_investigations(incident_id):
+            if saved["investigation_id"] == durable_id:
+                return {"incident_id": incident_id, "thread_id": thread_id, "investigation_id": durable_id,
+                        "status": saved["status"], "priority": saved["report"].get("priority", incident["priority"]),
+                        "report": saved["report"]}
 
     retrying_interrupted_incident = (
         job is not None
-        and job.get("attempt", 1) > 1
+        and (job.get("attempt", 1) > 1 or job.get("recovered"))
         and incident["status"] == "INVESTIGATING"
     )
     if not retrying_interrupted_incident:
@@ -98,14 +112,11 @@ def investigate_incident(
 
         report = result["report"]
 
-        investigation_id = (
-            repository.save_investigation(
-                incident_id,
-                priority,
-                status,
-                report
-            )
-        )
+        projection = {"investigation_id": durable_id} if durable_id else {}
+        investigation_id = repository.save_investigation(incident_id, priority, status, report, **projection)
+
+    except psycopg.OperationalError:
+        raise
 
     except Exception:
 
@@ -159,9 +170,14 @@ def get_checkpoint_history(
 
         raise KeyError("Incident not found")
 
+    thread_id = incident["thread_id"]
+    if enabled():
+        from jobs.job_repository import latest_thread
+
+        thread_id = latest_thread(incident_id) or thread_id
     config = {
         "configurable": {
-            "thread_id": incident["thread_id"]
+            "thread_id": thread_id
         }
     }
 

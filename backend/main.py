@@ -1,5 +1,8 @@
 import logging
 import sqlite3
+import os
+
+import psycopg
 from contextlib import asynccontextmanager
 from threading import Lock
 from uuid import uuid4
@@ -17,6 +20,10 @@ from auth.router import router as auth_router
 from auth.security import dummy_hash
 from auth.settings import AuthSettings
 from auth.store import AuthStore
+from cloud import database as postgres
+from cloud.http import dispatch as dispatch_cloud
+from cloud.provider import mode as provider_mode
+from cloud.worker import CloudWorker
 from config import APP_NAME
 from database.connection import DATA_DIR
 from database.initialize import initialize_database
@@ -63,35 +70,56 @@ async def lifespan(app: FastAPI):
     auth_store = AuthStore()
     auth_store.initialize()
     app.state.auth = AuthService(settings, auth_store, dummy_hash())
-    initialize_database()
-    initialize_vector_store()
-    initialize_job_database()
-    recover_interrupted_jobs()
+    if postgres.enabled():
+        if not os.getenv("DATABASE_DIRECT_URL") or not os.getenv("DATABASE_URL"):
+            raise RuntimeError("Configure both PostgreSQL URLs for cloud mode.")
+        if provider_mode() not in {"fixture", "gemini"}:
+            raise RuntimeError("Set OPSGRAPH_PROVIDER to fixture or gemini.")
+        if provider_mode() == "gemini" and not os.getenv("GEMINI_API_KEY"):
+            raise RuntimeError("A Gemini API key is required in Gemini mode.")
+        with postgres.connection(postgres.AUTH) as connection:
+            connection.execute("SELECT 1 FROM demo_workspaces LIMIT 1")
+    else:
+        initialize_database()
+        initialize_vector_store()
+        initialize_job_database()
+        recover_interrupted_jobs()
 
     app.state.inference_lock = Lock()
     worker = InvestigationWorker(
         execute_investigation=execute_background_job,
         inference_lock=app.state.inference_lock
     )
-    app.state.worker = worker
     remediation = RemediationRunner(DATA_DIR, app.state.inference_lock)
     app.state.remediation = remediation
-    remediation.start()
+    if postgres.enabled():
+        worker = CloudWorker(worker, remediation)
+    else:
+        remediation.start()
+    app.state.worker = worker
     worker.start()
 
     try:
         yield
     finally:
         worker.stop()
-        remediation.stop()
+        if not postgres.enabled():
+            remediation.stop()
 
 
 app = FastAPI(
     title="OpsGraph AI",
-    version="9.0.0",
+    version="13.0.0",
     lifespan=lifespan
 )
 app.middleware("http")(browser_security)
+
+
+@app.middleware("http")
+async def cloud_workspace(request: Request, call_next):
+    if postgres.enabled():
+        return await dispatch_cloud(request, call_next)
+    return await call_next(request)
 app.include_router(auth_router)
 app.include_router(knowledge_router)
 app.include_router(router)
@@ -108,12 +136,20 @@ app.include_router(
     ]
 )
 
+app.include_router(monitoring_router, prefix="/api", dependencies=[Depends(require(Permission.USERS))])
+
 app.add_api_route(
     "/metrics",
     prometheus_metrics,
     methods=["GET"],
     include_in_schema=False
 )
+
+
+@app.exception_handler(psycopg.OperationalError)
+async def cloud_database_error(request: Request, exc: psycopg.OperationalError):
+    logger.error("PostgreSQL operation failed", exc_info=exc)
+    return JSONResponse({"detail": "Database temporarily unavailable."}, status_code=503)
 
 
 @app.exception_handler(sqlite3.OperationalError)

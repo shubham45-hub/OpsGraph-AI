@@ -7,6 +7,8 @@ from langchain_core.messages import (
 )
 
 from ai.llm import llm
+from cloud import database as postgres
+from cloud.provider import analyze
 
 from graph.advanced_state import (
     AdvancedIncidentState
@@ -65,17 +67,17 @@ def structured_rca_agent(
     ) + 1
 
     try:
-        structured_model = llm.with_structured_output(
-            GroundedRCA,
-            method="json_schema"
-        )
-        report = structured_model.invoke(
-            build_grounded_messages(state)
-        )
+        if postgres.enabled():
+            report, provider = analyze(state["service_name"], state["logs"], state.get("retrieved_knowledge", []))
+        else:
+            structured_model = llm.with_structured_output(GroundedRCA, method="json_schema")
+            report = structured_model.invoke(build_grounded_messages(state))
+            provider = "ollama"
         report_data = report.model_dump()
 
         return {
             "structured_rca": report_data,
+            "analysis_provider": provider,
             "investigation_attempt": attempt,
 
             "validation_errors": [],

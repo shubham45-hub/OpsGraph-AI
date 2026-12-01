@@ -2,6 +2,9 @@
 import sqlite3
 
 from pathlib import Path
+import os
+
+from cloud import database as postgres
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -11,7 +14,7 @@ BASE_DIR = Path(
 ).resolve().parents[2]
 
 
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data")))
 
 DATA_DIR.mkdir(
     parents=True,
@@ -33,6 +36,11 @@ def utc_now():
 
 @contextmanager
 def get_connection():
+    if postgres.enabled():
+        with postgres.connection() as connection:
+            yield connection
+        return
+
 
     connection = sqlite3.connect(
         DB_PATH,

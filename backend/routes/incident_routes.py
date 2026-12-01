@@ -8,6 +8,8 @@ from fastapi import (
 )
 
 from auth.dependencies import require
+from cloud.database import enabled
+from cloud.fixtures import CASES, matched_case
 from auth.permissions import Permission
 from schemas.database_schema import (
     IncidentCreate,
@@ -49,13 +51,24 @@ def require_incident(incident_id: str):
     return incident
 
 
+@router.get("/demo-scenarios")
+def demo_scenarios():
+    return [
+        {"key": item.key, "label": item.label, "service_name": item.service_name, "logs": item.logs,
+         "query": item.query}
+        for item in CASES
+    ] if enabled() else []
+
+
 @router.post("", status_code=201, dependencies=[Depends(require(Permission.CREATE))])
 def create(request: IncidentCreate):
 
-    return repository.create_incident(
-        request.service_name,
-        request.logs
-    )
+    if enabled() and matched_case(request.service_name, request.logs) is None:
+        raise HTTPException(422, "Select a bundled synthetic exercise.")
+    try:
+        return repository.create_incident(request.service_name, request.logs)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("")
@@ -147,6 +160,8 @@ def investigate(
     request: Request
 ):
 
+    if enabled():
+        raise HTTPException(405, "Queue investigations through /api/jobs in cloud mode.")
     require_incident(incident_id)
 
     lock = request.app.state.inference_lock

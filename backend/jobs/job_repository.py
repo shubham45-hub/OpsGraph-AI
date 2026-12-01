@@ -2,6 +2,7 @@ import json
 import uuid
 
 from database.connection import utc_now
+from cloud.database import enabled
 
 from jobs.job_database import job_connection
 
@@ -80,6 +81,15 @@ def create_job(incident_id: str, attempt: int = 1):
     return get_job(job_id)
 
 
+def latest_thread(incident_id: str):
+    with job_connection() as conn:
+        row = conn.execute(
+            "SELECT thread_id FROM jobs WHERE incident_id = ? ORDER BY created_at DESC, job_id DESC LIMIT 1",
+            (incident_id,),
+        ).fetchone()
+        return row["thread_id"] if row else None
+
+
 def list_active_jobs(limit: int, offset: int):
     with job_connection() as conn:
         rows = conn.execute(
@@ -122,11 +132,12 @@ def claim_next_job():
 
         conn.execute("BEGIN IMMEDIATE")
 
+        candidates = "('QUEUED', 'RUNNING')" if enabled() else "('QUEUED')"
         row = conn.execute(
-            """
+            f"""
             SELECT *
             FROM jobs
-            WHERE status = 'QUEUED'
+            WHERE status IN {candidates}
             ORDER BY created_at, job_id
             LIMIT 1
             """
@@ -136,6 +147,19 @@ def claim_next_job():
             return None
 
         job = dict(row)
+        if job["status"] == "RUNNING":
+            if job["recoveries"] >= 2:
+                message = "The background process restarted repeatedly during this investigation."
+                conn.execute(
+                    "UPDATE jobs SET status = 'INTERRUPTED', error = ?, finished_at = ? WHERE job_id = ?",
+                    (message, utc_now(), job["job_id"]),
+                )
+                insert_event(conn, job["job_id"], "job_interrupted", {"status": "INTERRUPTED"})
+                return {"exhausted": True}
+            conn.execute("UPDATE jobs SET recoveries = recoveries + 1 WHERE job_id = ?", (job["job_id"],))
+            insert_event(conn, job["job_id"], "job_resumed", {"status": "RUNNING", "progress": job["progress"]})
+            job["recovered"] = True
+            return job
 
         conn.execute(
             """
@@ -168,16 +192,19 @@ def record_node_completed(
 
     with job_connection() as conn:
 
-        conn.execute(
-            """
+        maximum = "GREATEST" if enabled() else "MAX"
+        updated = conn.execute(
+            f"""
             UPDATE jobs
-            SET progress = MAX(progress, ?)
+            SET progress = {maximum}(progress, ?)
             WHERE job_id = ?
               AND status = 'RUNNING'
             """,
             (progress, job_id)
         )
 
+        if updated.rowcount != 1:
+            return
         insert_event(
             conn,
             job_id,

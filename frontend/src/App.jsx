@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -5,8 +6,8 @@ import {
 } from "react-router-dom";
 
 import Layout from "./components/layout/Layout";
+import Loading from "./components/common/Loading";
 
-import Dashboard from "./pages/Dashboard";
 import Incidents from "./pages/Incidents";
 import CreateIncident from "./pages/CreateIncident";
 import IncidentDetails from "./pages/IncidentDetails";
@@ -18,9 +19,11 @@ import RemediationDetails from "./pages/RemediationDetails";
 import NotFound from "./pages/NotFound";
 import AuthPages from "./pages/AuthPages";
 import Security from "./pages/Security";
-import Observability from "./pages/Observability";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import { permissions } from "./context/sessionContext";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Observability = lazy(() => import("./pages/Observability"));
 
 export default function App() {
   return (
@@ -32,7 +35,7 @@ export default function App() {
         </Route>
         <Route element={<ProtectedRoute />}>
           <Route element={<Layout />}>
-            <Route index element={<Dashboard />} />
+            <Route index element={<Suspense fallback={<Loading />}><Dashboard /></Suspense>} />
             <Route path="incidents" element={<Incidents />} />
             <Route path="incidents/:id" element={<IncidentDetails />} />
             <Route path="investigations" element={<ActiveInvestigations />} />
@@ -46,7 +49,7 @@ export default function App() {
             </Route>
             <Route element={<ProtectedRoute permission={permissions.users} />}>
               <Route path="security" element={<Security />} />
-              <Route path="observability" element={<Observability />} />
+              <Route path="observability" element={<Suspense fallback={<Loading />}><Observability /></Suspense>} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

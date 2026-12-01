@@ -1,5 +1,7 @@
 import logging
 import sqlite3
+
+import psycopg
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -54,17 +56,21 @@ class RemediationRunner:
             if run is None or not self.inference_lock.acquire(blocking=False):
                 return
             try:
-                self.advance(run)
-            except sqlite3.OperationalError:
-                raise
-            except Exception:
-                logger.exception("Remediation execution failed for %s", run["id"])
-                self.store.project(run["id"], "FAILED", {"needs_escalation": True}, [{
-                    "key": "failed", "event_type": "workflow_finished",
-                    "payload": {"status": "FAILED", "needs_escalation": True},
-                }])
+                self.process(run)
             finally:
                 self.inference_lock.release()
+
+    def process(self, run):
+        try:
+            self.advance(run)
+        except (sqlite3.OperationalError, psycopg.OperationalError):
+            raise
+        except Exception:
+            logger.exception("Remediation execution failed for %s", run["id"])
+            self.store.project(run["id"], "FAILED", {"needs_escalation": True}, [{
+                "key": "failed", "event_type": "workflow_finished",
+                "payload": {"status": "FAILED", "needs_escalation": True},
+            }])
 
     def advance(self, run: dict):
         run_id = run["id"]

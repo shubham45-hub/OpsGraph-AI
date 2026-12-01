@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { getErrorMessage } from "../api/client";
 import { remediationApi } from "../api/remediationApi";
 
+const terminal = new Set(["RECOVERED", "REJECTED", "ROLLED_BACK", "ROLLBACK_FAILED", "FAILED"]);
+
 export const eventLabels = {
   workflow_queued: "Workflow queued",
   workflow_running: "Workflow running",
@@ -29,6 +31,9 @@ export function useRemediationStream(runId) {
     const controller = new AbortController();
     let source;
     let refreshCount = 0;
+    let cursor = 0;
+    let lastEvent = 0;
+    let polling = false;
 
     async function refresh() {
       const requestNumber = ++refreshCount;
@@ -38,12 +43,12 @@ export function useRemediationStream(runId) {
           setRun(data);
           setError("");
         }
-        return true;
+        return data;
       } catch (error) {
         if (requestNumber === refreshCount && !controller.signal.aborted) {
           setError(getErrorMessage(error));
         }
-        return false;
+        return null;
       }
     }
 
@@ -55,29 +60,51 @@ export function useRemediationStream(runId) {
         setError("The server sent an unreadable timeline event.");
         return;
       }
+      cursor = Math.max(cursor, item.event_id);
+      lastEvent = Date.now();
       setEvents(previous => previous.some(event => event.event_id === item.event_id)
         ? previous
-        : [...previous, item]);
+        : [...previous, item].sort((left, right) => left.event_id - right.event_id));
       if (["workflow_running", "approval_requested", "decision_recorded",
         "workflow_finished"].includes(item.event_type)) {
         void refresh();
       }
     }
 
+    async function recoverTimeline() {
+      if (polling || controller.signal.aborted || source?.readyState === EventSource.CLOSED ||
+          Date.now() - lastEvent < 6000) return;
+      polling = true;
+      try {
+        const current = await refresh();
+        if (controller.signal.aborted) return;
+        const { data } = await remediationApi.timeline(runId, cursor, controller.signal);
+        if (controller.signal.aborted) return;
+        data.forEach(item => receive({ data: JSON.stringify(item) }));
+        if (terminal.has(current?.status) && data.length < 100) {
+          source?.close();
+          setConnection("Complete");
+        }
+      } catch {
+        // The browser retries the stream while the timeline API is unavailable.
+      } finally {
+        polling = false;
+      }
+    }
+
     async function connect() {
-      if (!(await refresh()) || controller.signal.aborted) return;
+      const current = await refresh();
+      if (controller.signal.aborted) return;
+      if (!current) setConnection("Reconnecting");
       source = new EventSource(remediationApi.eventUrl(runId));
       for (const type of Object.keys(eventLabels)) source.addEventListener(type, receive);
       source.onopen = () => {
         setConnection("Live");
         void refresh();
       };
-      source.onerror = async () => {
+      source.onerror = () => {
         setConnection("Reconnecting");
-        if (!(await refresh()) && !controller.signal.aborted) {
-          source.close();
-          setConnection("Disconnected");
-        }
+        void recoverTimeline();
       };
       source.addEventListener("session_closed", () => {
         source.close();
@@ -92,7 +119,9 @@ export function useRemediationStream(runId) {
     }
 
     void connect();
+    const watchdog = setInterval(recoverTimeline, 6000);
     return () => {
+      clearInterval(watchdog);
       controller.abort();
       source?.close();
     };

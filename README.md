@@ -64,6 +64,10 @@ OpsGraph AI addresses these challenges through coordinated AI agents, persistent
 8. Approved remediation actions are simulated.
 9. Recovery verification and audit logging record the outcome.
 
+## Phase 13B cloud demo
+
+See [the Phase 13B migration and deployment guide](docs/PHASE-13B.md) for the PostgreSQL schema, hosted demo setup, free-tier limits and local verification steps.
+
 ## Getting Started
 
 ### Prerequisites

@@ -1,6 +1,10 @@
 
 import logging
 
+from cloud.catalog import search as cloud_search
+from cloud.database import enabled
+from cloud.fixtures import matched_case
+
 from rag.retriever import (
     retrieve_knowledge,
     format_context
@@ -29,6 +33,15 @@ def rag_agent(state: dict):
     )
 
     try:
+        if enabled():
+            case = matched_case(service_name, logs)
+            results = cloud_search(case.query) if case else []
+            return {
+                "rag_query": case.query if case else "",
+                "retrieved_knowledge": results,
+                "rag_context": format_context(results),
+                "rag_status": "FOUND" if results else "EMPTY",
+            }
 
         runbooks = retrieve_knowledge(
             query,

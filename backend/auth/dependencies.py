@@ -12,6 +12,7 @@ from auth.schemas import PublicUser
 from auth.security import Ticket, read_ticket
 from auth.settings import COOKIE, AuthSettings
 from auth.store import AuthStore
+from cloud.database import enabled
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,8 @@ class AuthorizedStream(StreamingResponse):
 
     async def __call__(self, scope, receive, send):
         streams = self.auth.streams
-        if streams[self.actor] >= 4 or streams.total() >= 32:
+        limit = 8 if enabled() else 32
+        if streams[self.actor] >= (2 if enabled() else 4) or streams.total() >= limit:
             response = JSONResponse(
                 {"detail": "Too many live streams."}, status_code=429,
                 headers={"Retry-After": "5", "Cache-Control": "no-store"},

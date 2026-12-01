@@ -1,5 +1,7 @@
 import logging
 
+import psycopg
+
 from threading import Thread, Event
 
 from database.incident_repository import InvalidIncidentTransition
@@ -86,6 +88,8 @@ class InvestigationWorker:
 
 
     def process(self, job):
+        if job.get("exhausted"):
+            return
 
         try:
 
@@ -98,6 +102,9 @@ class InvestigationWorker:
                 status="SUCCEEDED",
                 result=result
             )
+
+        except psycopg.OperationalError:
+            raise
 
         except InvalidIncidentTransition as exc:
             finish_job(job_id=job["job_id"], status="FAILED", error=str(exc))

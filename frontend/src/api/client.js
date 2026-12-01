@@ -2,14 +2,14 @@ import axios from "axios";
 
 const configuredBaseURL =
   import.meta.env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8000";
+  "";
 const normalizedBaseURL = configuredBaseURL.replace(/\/+$/, "");
 
 const api = axios.create({
   baseURL: normalizedBaseURL.endsWith("/api")
     ? normalizedBaseURL
     : `${normalizedBaseURL}/api`,
-  timeout: 30000,
+  timeout: 85000,
 
   headers: {
     Accept: "application/json"
@@ -43,8 +43,8 @@ export function getErrorMessage(error) {
     return detail;
   }
 
-  if (error.code === "ECONNABORTED") {
-    return "The request timed out.";
+  if (error.code === "ECONNABORTED" || [502, 503, 504].includes(error.response?.status)) {
+    return "The service may be starting. Wait a moment and try again.";
   }
 
   return error.message || "Something went wrong.";

@@ -1,6 +1,8 @@
 import api from "./client";
 
 export const incidentApi = {
+  demoScenarios: signal => api.get("/incidents/demo-scenarios", { signal }),
+
   list: params =>
     api.get("/dashboard/incidents", { params }),
 

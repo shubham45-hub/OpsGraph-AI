@@ -3,6 +3,8 @@ import json
 
 from uuid import uuid4
 
+from cloud import database as postgres
+
 from database.connection import (
     get_connection,
     utc_now
@@ -122,6 +124,11 @@ def create_incident(
     timestamp = utc_now()
 
     with get_connection() as connection:
+        if postgres.enabled() and postgres.scope_name().startswith("demo_"):
+            connection.execute("BEGIN IMMEDIATE")
+            count = connection.execute("SELECT count(*) AS total FROM incidents").fetchone()["total"]
+            if count >= 50:
+                raise ValueError("This demo workspace has reached its 50-incident limit.")
 
         connection.execute(
             """
@@ -337,12 +344,12 @@ def save_investigation(
     incident_id: str,
     priority: str,
     status: str,
-    report: dict
+    report: dict,
+    *,
+    investigation_id=None,
 ):
 
-    investigation_id = (
-        f"INV-{uuid4().hex}"
-    )
+    investigation_id = investigation_id or f"INV-{uuid4().hex}"
 
     with get_connection() as connection:
 
@@ -350,18 +357,23 @@ def save_investigation(
             "BEGIN IMMEDIATE"
         )
 
+        existing = connection.execute(
+            "SELECT 1 FROM investigations WHERE investigation_id = ? AND incident_id = ?",
+            (investigation_id, incident_id),
+        ).fetchone()
+        if existing:
+            return investigation_id
+
         row = connection.execute(
             """
             SELECT status
             FROM incidents
-            WHERE incident_id = ?
-              AND deleted_at IS NULL
+            WHERE incident_id = ? AND deleted_at IS NULL
             """,
-            (incident_id,)
+            (incident_id,),
         ).fetchone()
 
         if row is None:
-
             raise KeyError("Incident not found")
 
         if row["status"] != "INVESTIGATING":

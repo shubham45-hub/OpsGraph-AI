@@ -15,6 +15,7 @@ const terminalStatuses = new Set([
 const eventTypes = [
   "job_queued",
   "job_started",
+  "job_resumed",
   "node_completed",
   "job_finished",
   "job_interrupted"
@@ -30,6 +31,9 @@ export function useJobStream(jobId) {
     let active = true;
     let source = null;
     let retryTimer = null;
+    let cursor = 0;
+    let lastEvent = 0;
+    let polling = false;
 
     const seen = new Set();
 
@@ -72,11 +76,13 @@ export function useJobStream(jobId) {
         if (seen.has(event.event_id)) return;
 
         seen.add(event.event_id);
+        cursor = Math.max(cursor, event.event_id);
+        lastEvent = Date.now();
 
         setEvents(previous => [
           ...previous,
           event
-        ]);
+        ].sort((left, right) => left.event_id - right.event_id));
 
         setJob(previous => {
           if (!previous) return previous;
@@ -99,12 +105,27 @@ export function useJobStream(jobId) {
 
           await refreshJob();
         } else if (
-          event.event_type === "job_started"
+          ["job_started", "job_resumed"].includes(event.event_type)
         ) {
           await refreshJob();
         }
       } catch {
         setError("Unable to process a stream event.");
+      }
+    }
+
+    async function recoverTimeline() {
+      if (!active || polling || Date.now() - lastEvent < 6000) return;
+      polling = true;
+      try {
+        const current = await refreshJob();
+        const { data } = await jobApi.timeline(jobId, cursor);
+        for (const item of data) await handleEvent({ data: JSON.stringify(item) });
+        if (active && terminalStatuses.has(current?.status) && data.length < 100) stopStream();
+      } catch {
+        // EventSource keeps reconnecting while the REST fallback is unavailable.
+      } finally {
+        polling = false;
       }
     }
 
@@ -114,8 +135,7 @@ export function useJobStream(jobId) {
       if (!active) return;
 
       if (!initialJob) {
-        setConnection("closed");
-        return;
+        setConnection("reconnecting");
       }
 
       source = new EventSource(
@@ -126,6 +146,7 @@ export function useJobStream(jobId) {
         source.addEventListener(type, handleEvent);
       });
 
+      source.addEventListener("stream_end", () => { stopStream(); void refreshJob(); });
       source.addEventListener("session_closed", () => {
         stopStream();
         void refreshJob();
@@ -147,26 +168,23 @@ export function useJobStream(jobId) {
 
         if (retryTimer !== null) return;
 
-        retryTimer = setTimeout(async () => {
+        retryTimer = setTimeout(() => {
           retryTimer = null;
-
-          const current = await refreshJob();
-
-          if (!active) return;
-
-          if (!current || terminalStatuses.has(current.status)) {
-            stopStream();
-          }
+          void recoverTimeline();
         }, 2000);
       };
     }
 
-    if (jobId) initialize();
+    if (jobId) void initialize();
+    const watchdog = setInterval(() => {
+      if (source?.readyState !== EventSource.CLOSED) void recoverTimeline();
+    }, 6000);
 
     return () => {
       active = false;
       source?.close();
       clearTimeout(retryTimer);
+      clearInterval(watchdog);
     };
   }, [jobId]);
 

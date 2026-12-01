@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from database.connection import utc_now
+from cloud import database as postgres
 from remediation.policy import MAX_REVISIONS, AcceptedDecision, Decision, StartReview
 
 
@@ -22,6 +23,10 @@ class ReviewStore:
 
     @contextmanager
     def connect(self):
+        if postgres.enabled():
+            with postgres.connection() as conn:
+                yield conn
+            return
         connection = sqlite3.connect(self.path, timeout=5)
         connection.row_factory = sqlite3.Row
         try:
@@ -127,7 +132,7 @@ class ReviewStore:
     def list_runs(self, job_id: str | None, limit: int, offset: int) -> list[dict]:
         with self.connect() as conn:
             rows = conn.execute(
-                """SELECT * FROM remediation_runs WHERE (? IS NULL OR job_id = ?)
+                """SELECT * FROM remediation_runs WHERE (CAST(? AS TEXT) IS NULL OR job_id = ?)
                    ORDER BY (status = 'AWAITING_APPROVAL') DESC, created_at DESC, id
                    LIMIT ? OFFSET ?""",
                 (job_id, job_id, limit, offset),
@@ -192,7 +197,7 @@ class ReviewStore:
             rows = conn.execute(
                 """SELECT event_id, event_type, payload_json, created_at
                    FROM remediation_events WHERE run_id = ? AND event_id > ?
-                   ORDER BY event_id""",
+                   ORDER BY event_id LIMIT 100""",
                 (run_id, after_id),
             )
             return [

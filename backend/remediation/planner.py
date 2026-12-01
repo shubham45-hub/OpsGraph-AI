@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
 from ai.llm import llm
+from cloud.database import enabled
 from remediation.policy import ACTIONS, Draft, ProposedStep
 
 
@@ -21,6 +22,15 @@ planning_model = ChatOllama(
 
 
 def propose(context: dict, feedback: str, previous_plan: dict) -> tuple[Draft, str]:
+    if enabled():
+        return Draft(
+            summary="Review the proposed recovery exercise against the synthetic observations.",
+            evidence_ids=[context["evidence"][0]["id"]],
+            steps=[ProposedStep(
+                action="reset_connection_pool" if context["service_name"] == "demo-checkout" else "restart_worker",
+                rationale="Apply the reversible fixture action after approval.",
+            )],
+        ), "fixture"
     evidence_ids = {item["id"] for item in context["evidence"]}
     system = SystemMessage(content=(
         "Propose a short remediation plan for a local training simulation. "

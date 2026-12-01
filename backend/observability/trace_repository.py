@@ -2,6 +2,7 @@ import os
 import sqlite3
 
 from pathlib import Path
+from cloud import database as postgres
 
 
 DATA_DIR = Path(
@@ -59,11 +60,8 @@ def save_trace(
     created_at
 ):
 
-    with sqlite3.connect(
-        TRACE_DB,
-        timeout=5
-    ) as connection:
-
+    connect = postgres.connection if postgres.enabled() else lambda: sqlite3.connect(TRACE_DB, timeout=5)
+    with connect() as connection:
         connection.execute("""
             INSERT INTO agent_traces (
                 incident_id,
@@ -86,12 +84,10 @@ def get_recent_traces(limit=100):
 
     limit = max(1, min(limit, 500))
 
-    with sqlite3.connect(
-        TRACE_DB,
-        timeout=5
-    ) as connection:
-
-        connection.row_factory = sqlite3.Row
+    connect = postgres.connection if postgres.enabled() else lambda: sqlite3.connect(TRACE_DB, timeout=5)
+    with connect() as connection:
+        if not postgres.enabled():
+            connection.row_factory = sqlite3.Row
 
         rows = connection.execute("""
             SELECT *

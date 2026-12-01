@@ -15,6 +15,18 @@ jobs:
   backend-tests:
 
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: phase13b-ci-owner
+          POSTGRES_DB: opsgraph
+        options: >-
+          --health-cmd "pg_isready -U postgres -d opsgraph"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports:
+          - 5432/tcp
 
     defaults:
       run:
@@ -35,7 +47,15 @@ jobs:
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
 
-      - name: Run backend tests
+      - name: Create restricted integration-test role
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U postgres -d opsgraph \
+            -c "CREATE ROLE ops_runtime LOGIN PASSWORD 'phase13b-ci-runtime'"
+
+      - name: Run SQLite and PostgreSQL backend tests
+        env:
+          OPSGRAPH_TEST_ADMIN_URL: postgresql://postgres:phase13b-ci-owner@127.0.0.1:${{ job.services.postgres.ports[5432] }}/opsgraph
+          OPSGRAPH_TEST_RUNTIME_URL: postgresql://ops_runtime:phase13b-ci-runtime@127.0.0.1:${{ job.services.postgres.ports[5432] }}/opsgraph
         run: python -m pytest
 
 

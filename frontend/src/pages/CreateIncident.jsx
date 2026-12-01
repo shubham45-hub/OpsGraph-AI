@@ -4,10 +4,14 @@ import { useNavigate } from "react-router-dom";
 import { incidentApi } from "../api/incidentApi";
 import { getErrorMessage } from "../api/client";
 
+import { useDemoScenarios } from "../hooks/useDemoScenarios";
+
 import ErrorMessage from "../components/common/ErrorMessage";
 
 export default function CreateIncident() {
   const navigate = useNavigate();
+  const { cloudDemo, scenarios, scenarioError } = useDemoScenarios();
+  const [caseKey, setCaseKey] = useState("");
 
   const [service, setService] = useState("");
   const [logs, setLogs] = useState("");
@@ -17,13 +21,15 @@ export default function CreateIncident() {
   async function handleSubmit(event) {
     event.preventDefault();
 
+    const fixture = scenarios.find(item => item.key === caseKey);
+    if (cloudDemo && !fixture) return;
     setBusy(true);
     setError("");
 
     try {
       const response = await incidentApi.create({
-        service_name: service.trim(),
-        logs
+        service_name: fixture?.service_name ?? service.trim(),
+        logs: fixture?.logs ?? logs
       });
 
       navigate(
@@ -42,12 +48,21 @@ export default function CreateIncident() {
         Create Incident
       </h2>
 
-      <ErrorMessage message={error} />
+      <ErrorMessage message={error || scenarioError} />
 
       <form
         className="panel space-y-5"
         onSubmit={handleSubmit}
       >
+        {cloudDemo ? (
+          <label className="block space-y-2">
+            <span>Synthetic incident</span>
+            <select className="field" value={caseKey} onChange={event => setCaseKey(event.target.value)} required>
+              <option value="">Select an exercise</option>
+              {scenarios.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+            </select>
+          </label>
+        ) : <>
         <div>
           <label htmlFor="service">
             Service Name
@@ -77,9 +92,11 @@ export default function CreateIncident() {
           />
         </div>
 
+        </>}
+
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || (cloudDemo && !caseKey)}
           className="btn-primary"
         >
           {busy ? "Creating..." : "Create Incident"}
